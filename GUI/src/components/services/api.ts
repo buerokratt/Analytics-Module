@@ -1,7 +1,8 @@
-import axios, { AxiosError } from 'axios';
+import { useExtendUserSessionMutation } from '@buerokratt-ria/header';
+import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
+import { useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useEffect } from 'react';
-import { handleUnauthorizedResponse } from '../../util/unauthorized-handler';
+import { redirectToLogin } from '../../util/unauthorized-handler';
 
 const testCookie = 'bearer ' + (localStorage.getItem('token') ?? 'test');
 
@@ -35,7 +36,6 @@ const notificationApiDev = axios.create({
   withCredentials: false,
 });
 
-
 const authApi = axios.create({
   baseURL: import.meta.env.REACT_APP_AUTH_BASE_URL,
   headers: {
@@ -68,22 +68,48 @@ const ruuterApi = axios.create({
 
 const AxiosInterceptor = ({ children }) => {
   const { t } = useTranslation();
+  const { mutateAsync: extendSession } = useExtendUserSessionMutation();
+  const refreshPromise = useRef<Promise<unknown> | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const resInterceptor = (response: any) => {
       import.meta.env.DEBUG_ENABLED && console.debug(response);
-
       return response;
-    }
+    };
 
     const errInterceptor = (error: any) => {
       import.meta.env.DEBUG_ENABLED && console.debug(error);
+      const message = t('global.notificationErrorMsg');
 
-      let message = t('global.notificationErrorMsg');
+      return Promise.reject(
+        new Error(t(`errors.${error.response?.data?.response}`, { defaultValue: message }) ?? message),
+      );
+    };
 
-      return Promise.reject(new Error(message));
-    }
+    const handleUnauthorizedResponse = (client: AxiosInstance) => async (error: AxiosError) => {
+      const config = error.config as (InternalAxiosRequestConfig & { _sessionRetried?: boolean }) | undefined;
+      const responseBody = (error.response?.data as { response?: { code?: string } } | undefined)?.response;
+      if (error.response?.status === 401 && responseBody?.code === 'REFRESH' && config && !config._sessionRetried) {
+        config._sessionRetried = true;
+        if (!refreshPromise.current) {
+          refreshPromise.current = extendSession().finally(() => {
+            refreshPromise.current = null;
+          });
+        }
+        await refreshPromise.current;
+        return client.request(config);
+      }
 
+      if (error.response?.status === 401 && responseBody?.code !== 'REFRESH') {
+        redirectToLogin();
+      }
+      return Promise.reject(error);
+    };
+
+    const apiAuthInterceptor = api.interceptors.response.use(undefined, handleUnauthorizedResponse(api));
+    const analyticsApiAuthInterceptor = analyticsApi.interceptors.response.use(undefined, handleUnauthorizedResponse(analyticsApi));
+    const authApiAuthInterceptor = authApi.interceptors.response.use(undefined, handleUnauthorizedResponse(authApi));
+    const ruuterApiAuthInterceptor = ruuterApi.interceptors.response.use(undefined, handleUnauthorizedResponse(ruuterApi));
     const apiInterceptor = api.interceptors.response.use(resInterceptor, errInterceptor);
     const analyticsApiInterceptor = analyticsApi.interceptors.response.use(resInterceptor, errInterceptor);
     const authApiInterceptor = authApi.interceptors.response.use(resInterceptor, errInterceptor);
@@ -92,41 +118,41 @@ const AxiosInterceptor = ({ children }) => {
     const notificationApiDevInterceptor = notificationApiDev.interceptors.response.use(resInterceptor, errInterceptor);
 
     return () => {
+      api.interceptors.response.eject(apiAuthInterceptor);
       api.interceptors.response.eject(apiInterceptor);
+      analyticsApi.interceptors.response.eject(analyticsApiAuthInterceptor);
       analyticsApi.interceptors.response.eject(analyticsApiInterceptor);
+      authApi.interceptors.response.eject(authApiAuthInterceptor);
       authApi.interceptors.response.eject(authApiInterceptor);
       genericApi.interceptors.response.eject(genericInterceptor);
+      ruuterApi.interceptors.response.eject(ruuterApiAuthInterceptor);
       ruuterApi.interceptors.response.eject(ruuterInterceptor);
       notificationApiDev.interceptors.response.eject(notificationApiDevInterceptor);
     };
-
-  }, [t]);
+  }, [t, extendSession]);
 
   return children;
-}
+};
 
 const handleRequestError = (error: AxiosError) => {
   import.meta.env.DEBUG_ENABLED && console.debug(error);
   return Promise.reject(new Error(error.message));
-}
+};
 
 api.interceptors.request.use(
   (axiosRequest) => axiosRequest,
   handleRequestError
 );
-api.interceptors.response.use((response) => response, handleUnauthorizedResponse(api));
 
 analyticsApi.interceptors.request.use(
   (axiosRequest) => axiosRequest,
   handleRequestError
 );
-analyticsApi.interceptors.response.use((response) => response, handleUnauthorizedResponse(analyticsApi));
 
 authApi.interceptors.request.use(
   (axiosRequest) => axiosRequest,
   handleRequestError
 );
-authApi.interceptors.response.use((response) => response, handleUnauthorizedResponse(authApi));
 
 genericApi.interceptors.request.use(
   (config) => {
@@ -140,11 +166,10 @@ ruuterApi.interceptors.request.use(
   (axiosRequest) => axiosRequest,
   handleRequestError
 );
-ruuterApi.interceptors.response.use((response) => response, handleUnauthorizedResponse(ruuterApi));
 
 notificationApiDev.interceptors.request.use(
-    (axiosRequest) => axiosRequest,
-    handleRequestError
+  (axiosRequest) => axiosRequest,
+  handleRequestError
 );
 
-export { api, analyticsApi, authApi, genericApi, ruuterApi, notificationApiDev,AxiosInterceptor };
+export { api, analyticsApi, authApi, genericApi, ruuterApi, notificationApiDev, AxiosInterceptor };

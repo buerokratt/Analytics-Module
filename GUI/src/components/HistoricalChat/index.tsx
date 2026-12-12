@@ -1,7 +1,7 @@
 import { FC, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { ReactComponent as BykLogoWhite } from '../../assets/logo-white.svg';
+import BykLogoWhite from '../../assets/logo-white.svg?react';
 import { BACKOFFICE_NAME, Chat as ChatType, CHAT_EVENTS } from '../../types/chat';
 import { Message } from '../../types/message';
 import ChatMessage from './ChatMessage';

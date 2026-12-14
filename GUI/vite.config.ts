@@ -15,7 +15,21 @@ export default ({ mode }) => {
       react(),
       tsconfigPaths(),
       svgr(),
+      // TODO: Remove after @buerokratt-ria/header and @buerokratt-ria/common-gui-components
+      // migrate their SVG imports from the legacy named ReactComponent export to ?react,
+      // and the GUI adopts package releases containing that migration.
+      svgr({
+        include: '**/node_modules/@buerokratt-ria/**/*.svg',
+        svgrOptions: { exportType: 'named' },
+      }),
     ],
+    css: {
+      preprocessorOptions: {
+        scss: {
+          loadPaths: [path.resolve(__dirname)],
+        },
+      },
+    },
     optimizeDeps: {
       include: ['howler'],
       esbuildOptions: {
